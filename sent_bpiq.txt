@@ -142,3 +142,6 @@ BTAI|November 14, 2026
 CRBP|November 15, 2026
 BCRX|November 15, 2026
 DMAC|November 24, 2026
+SLGL|November 2026
+VRTX|November 30, 2026
+PHAR|November 2026
