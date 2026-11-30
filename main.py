@@ -31,7 +31,9 @@ if not GEMINI_API_KEY:
     raise RuntimeError("请先设置环境变量 GEMINI_API_KEY")
 
 # ==================== 配置 ====================
-HOURS_WINDOW = 48
+HOURS_WINDOW = 336 #48
+STOCKTITAN_DAYS_BEFORE = 14 #0
+STOCKTITAN_DAYS_AFTER = 14
 RSS_URLS = [
     "https://www.stocktitan.net/rss-clinical-trials",
     "https://www.stocktitan.net/rss-fda-approvals",
@@ -951,8 +953,8 @@ def push_combined(items: List[Dict], bpiq_keys: List[str], rttnews_keys: Optiona
 def run_monitor():
     current_utc_ts = time.time()
     cutoff_ts = current_utc_ts - (HOURS_WINDOW * 3600)
-    rss_event_start = date.today()
-    rss_event_end = date.today() + timedelta(days=3)
+    rss_event_start = date.today() - timedelta(days=STOCKTITAN_DAYS_BEFORE)
+    rss_event_end = date.today() + timedelta(days=STOCKTITAN_DAYS_AFTER)
     sent_urls = read_set(SENT_DB_FILE)
     collected_items = []
     new_urls = []
@@ -985,7 +987,7 @@ def run_monitor():
                 print(f"[RSS] 跳过（无明确近日期）: {ticker} | {event_time}", flush=True)
                 continue
             if not (rss_event_start <= event_date <= rss_event_end):
-                print(f"[RSS] 跳过（超出3天）: {ticker} | {event_time} -> {event_date}", flush=True)
+                print(f"[RSS] 跳过（超出{STOCKTITAN_DAYS_AFTER}天）: {ticker} | {event_time} -> {event_date}", flush=True)
                 continue
             rss_tickers.add(ticker)
             collected_items.append({
