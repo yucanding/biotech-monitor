@@ -51,9 +51,9 @@ RTTNEWS_URLS = [
 ]
 DAYS_BEFORE = 0
 DAYS_AFTER = 1
-PATTERN_ACTION = r"to (?:report|announce|discuss|showcase|present )"
+PATTERN_ACTION = r"to (?:report|announce|discuss|showcase|present)"
 PATTERN_SUBJECT = r"data|phase|result|results|topline"
-PATTERN_EXCLUDE = r"financial|quarter|Q1|Q2|Q3|Q4|annual|meeting|congress|conference|symposium"
+PATTERN_EXCLUDE = r"financial|quarter|Q1|Q2|Q3|Q4|annual|congress|conference|symposium"
 MODEL_PREFER = [
     "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash",
