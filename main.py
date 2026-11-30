@@ -31,8 +31,8 @@ if not GEMINI_API_KEY:
     raise RuntimeError("请先设置环境变量 GEMINI_API_KEY")
 
 # ==================== 配置 ====================
-HOURS_WINDOW = 336 #48
-STOCKTITAN_DAYS_BEFORE = 14 #0
+HOURS_WINDOW = 48 #48
+STOCKTITAN_DAYS_BEFORE = 0
 STOCKTITAN_DAYS_AFTER = 14
 RSS_URLS = [
     "https://www.stocktitan.net/rss-clinical-trials",
