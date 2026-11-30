@@ -665,7 +665,7 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
 
                 drug_zh = translate_bpiq_text(c["drug_en"])
                 phase = extract_phase(c.get("stage_raw", ""))   # 不翻译，直接追加
-                title = f"{drug_zh} {phase}".strip() if phase else drug_zh
+                title = f"{drug_zh}{phase}".strip() if phase else drug_zh
 
                 if is_junk_title(title):
                     print(f"[BPIQ] 跳过废话标题: {c['ticker']} | {title[:80]}...", flush=True)
