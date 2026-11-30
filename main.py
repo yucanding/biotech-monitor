@@ -316,6 +316,8 @@ def clean_scraped_cell(text: str) -> str:
         r"Center-left means.*$", r"Negative\s+\d+.*Positive\s+\d+.*$",
         r"\d{1,3}[–\-]\d{1,3}%\s*(Negative|Mixed|Positive).*stock move.*$",
         r"stock (move|fluctuation).*$",
+        r"View full analysis.*$", r"View PDUFA report.*$",
+        r"Lean marker shows.*$",
     ]
     for pattern in junk_patterns:
         text = re.sub(pattern, "", text, flags=re.I)
@@ -355,15 +357,20 @@ def translate_bpiq_text(text: str) -> str:
     print(f"[BPIQ] 翻译失败，返回原文: {text[:60]}...", flush=True)
     return text
 
-def clean_stage_event(text: str) -> str:
-    if not text:
-        return text
-    text = re.sub(r"\bdata\s+readout\b", "", text, flags=re.I)
-    text = re.sub(r"\bapproval\s+decision\b", "", text, flags=re.I)
-    text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(r"^\s*[-–—,:;/|&]+\s*", "", text)
-    text = re.sub(r"\s*[-–—,:;/|&]+\s*$", "", text)
-    return text.strip()
+def extract_phase(stage_raw: str) -> str:
+    """从 Stage & Event 提取 Phase 2 / Phase 3 / Phase 2b / Phase 1/2 / PDUFA 等，不翻译。"""
+    if not stage_raw:
+        return ""
+    m = re.search(
+        r"(Phase\s*[0-9]+(?:\s*/\s*[0-9]+)?(?:\s*[abAB])?(?:\s*/\s*Phase\s*[0-9]+(?:\s*[abAB])?)?)",
+        stage_raw, re.I,
+    )
+    if m:
+        return re.sub(r"\s+", " ", m.group(1)).strip()
+    m2 = re.search(r"(PDUFA|Approval\s+decision|Adcom|Advisory)", stage_raw, re.I)
+    if m2:
+        return m2.group(1).strip()
+    return ""
 
 # ==================== BPIQ 日期解析 ====================
 def _month_to_num(name: str) -> Optional[int]:
@@ -500,6 +507,11 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
         re.I,
     )
 
+    SOURCE_DOMAINS = [
+        "globenewswire", "prnewswire", "sec.gov", "businesswire",
+        "accesswire", "newsfilecorp", "benzinga",
+    ]
+
     try:
         async with async_playwright() as p:
             browser = await p.chromium.launch(
@@ -507,7 +519,7 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
                 args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
             )
             context = await browser.new_context(
-                viewport={"width": 1280, "height": 720},
+                viewport={"width": 1400, "height": 900},
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
             )
             page = await context.new_page()
@@ -536,12 +548,12 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
             for row in rows:
                 try:
                     cells = await row.query_selector_all("td")
-                    if len(cells) < 5:
+                    n = len(cells)
+                    if n < 5:
                         continue
 
                     company_text = (await cells[0].inner_text()).strip()
                     ticker = company_text.split()[0] if company_text else ""
-                    # 注意：这里不再因 exclude_tickers 直接 continue
                     if not ticker or ticker == "N/A" or len(ticker) > 5:
                         continue
 
@@ -552,21 +564,26 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
                         if href:
                             company_link = href if href.startswith("http") else f"https://app.bpiq.com{href}"
 
-                    # 恢复原来可靠的列索引
-                    drug_en = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[2].inner_text()).strip()))
-                    stage_en = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[3].inner_text()).strip()))
+                    # ---------- 按列数取正确位置 ----------
+                    # 带分析列（多数行，n>=10）：Stage=cells[9], Date=cells[10]
+                    # 简化行（n=5）：Stage=cells[3], Date=cells[4]
+                    if n >= 10:
+                        drug_en = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[2].inner_text()).strip()))
+                        stage_raw = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[9].inner_text()).strip()))
+                        date_cell = cells[10]
+                    else:
+                        drug_en = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[2].inner_text()).strip()))
+                        stage_raw = clean_scraped_cell(re.sub(r"\s+", " ", (await cells[3].inner_text()).strip()))
+                        date_cell = cells[4]
 
                     if not drug_en:
                         continue
 
-                    # 日期单元格
-                    date_cell = cells[4]
                     date_text = (await date_cell.inner_text()).strip()
 
-                    # 提取日期（增强版，兼容后面带大量 notes 的情况）
+                    # 提取日期
                     date_match = DATE_PATTERN.search(date_text)
                     if not date_match:
-                        # 整行再搜一次兜底
                         row_text = (await row.inner_text()).strip()
                         date_match = DATE_PATTERN.search(row_text)
                     if not date_match:
@@ -586,25 +603,40 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
                     if dedup_key in bpiq_sent:
                         continue
 
-                    # 找 source link
-                    source_link = company_link
-                    links = await date_cell.query_selector_all("a")
-                    for link in links:
-                        href = await link.get_attribute("href")
+                    # ---------- 优先真正的 source 链接（不再默认公司页） ----------
+                    source_link = ""
+                    for link in await date_cell.query_selector_all("a"):
+                        href = (await link.get_attribute("href")) or ""
                         link_text = ((await link.inner_text()) or "").lower()
-                        if href and ("view source" in link_text or any(d in href for d in ["globenewswire", "prnewswire", "sec.gov", "businesswire"])):
+                        if not href:
+                            continue
+                        if "view source" in link_text or any(d in href.lower() for d in SOURCE_DOMAINS):
                             source_link = href
                             break
-                        if href and href.startswith("http") and not source_link:
+                        if href.startswith("http") and "bpiq.com" not in href and not source_link:
                             source_link = href
+
+                    if not source_link:
+                        for link in await row.query_selector_all("a"):
+                            href = (await link.get_attribute("href")) or ""
+                            link_text = ((await link.inner_text()) or "").lower()
+                            if not href:
+                                continue
+                            if "view source" in link_text or any(d in href.lower() for d in SOURCE_DOMAINS):
+                                source_link = href
+                                break
+                            if href.startswith("http") and "bpiq.com" not in href and not source_link:
+                                source_link = href
+
+                    final_link = source_link or company_link or "https://app.bpiq.com/catalyst-calendar"
 
                     candidates.append({
                         "ticker": ticker,
                         "drug_en": drug_en,
-                        "stage_en": stage_en,
+                        "stage_raw": stage_raw,
                         "date_raw": original_str,
                         "compare_date": compare_date,
-                        "link": source_link or company_link or "https://app.bpiq.com/catalyst-calendar",
+                        "link": final_link,
                         "dedup_key": dedup_key,
                         "suppressed": ticker in exclude_tickers,
                     })
@@ -632,8 +664,9 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
                     continue
 
                 drug_zh = translate_bpiq_text(c["drug_en"])
-                stage_en = clean_stage_event(c["stage_en"])
-                title = f"{drug_zh} {stage_en}".strip()   # 加个空格更清晰
+                phase = extract_phase(c.get("stage_raw", ""))   # 不翻译，直接追加
+                title = f"{drug_zh} {phase}".strip() if phase else drug_zh
+
                 if is_junk_title(title):
                     print(f"[BPIQ] 跳过废话标题: {c['ticker']} | {title[:80]}...", flush=True)
                     continue
