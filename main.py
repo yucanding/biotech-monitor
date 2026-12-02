@@ -33,7 +33,7 @@ if not GEMINI_API_KEY:
 # ==================== 配置 ====================
 HOURS_WINDOW = 48 #48
 STOCKTITAN_DAYS_BEFORE = 0
-STOCKTITAN_DAYS_AFTER = 14
+STOCKTITAN_DAYS_AFTER = 3
 RSS_URLS = [
     "https://www.stocktitan.net/rss-clinical-trials",
     "https://www.stocktitan.net/rss-fda-approvals",
@@ -926,7 +926,10 @@ def push_combined(items: List[Dict], bpiq_keys: List[str], rttnews_keys: Optiona
     for i, item in enumerate(items, 1):
         item_str = f"{i}. 🚀股票代码: ${item['ticker']}\n"
         if item.get("event_time"):
-            item_str += f"   ⏰公布时间: {item['event_time']}\n"
+            et = item["event_time"]
+            if item.get("_source") == "StockTitan":
+                et = f"{et}（已确认）"
+            item_str += f"   ⏰公布时间: {et}\n"
         item_str += f"   📰内容标题: {item['title']}\n   🔗<a href='{item['link']}'>点击查看公告</a>\n\n"
         if len(current_msg) + len(item_str) + len(footer) > 3900:
             messages.append(current_msg + footer)
