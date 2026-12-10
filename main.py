@@ -32,7 +32,7 @@ if not GEMINI_API_KEY:
 
 # ==================== 配置 ====================
 HOURS_WINDOW = 48 #48
-STOCKTITAN_DAYS_BEFORE = 0
+STOCKTITAN_DAYS_BEFORE = 1  # 测试用：临时放宽到昨天，以便抓到 12/09 的 MBX；测完改回 0
 STOCKTITAN_DAYS_AFTER = 3
 RSS_URLS = [
     "https://www.stocktitan.net/rss-clinical-trials",
@@ -1046,6 +1046,7 @@ def run_monitor():
     cutoff_ts = current_utc_ts - (HOURS_WINDOW * 3600)
     rss_event_start = date.today() - timedelta(days=STOCKTITAN_DAYS_BEFORE)
     rss_event_end = date.today() + timedelta(days=STOCKTITAN_DAYS_AFTER)
+    print(f"[RSS] 事件窗口: {rss_event_start} ~ {rss_event_end}（DAYS_BEFORE={STOCKTITAN_DAYS_BEFORE}，DAYS_AFTER={STOCKTITAN_DAYS_AFTER}，今天={date.today()}）", flush=True)
     sent_urls = read_set(SENT_DB_FILE)
     collected_items = []
     new_urls = []
