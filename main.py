@@ -1079,11 +1079,13 @@ def run_monitor():
             event_date = parse_rss_event_date(event_time) if event_time else None
             if event_date is None:
                 # 兜底：不依赖 AI/正文，直接从标题、描述或正文解析明确日期（正则）
-                event_date = parse_direct_event_date(english_title, date.today(), STOCKTITAN_DAYS_AFTER)
+                # ref 用 rss_event_start（= today - DAYS_BEFORE），与窗口下限保持一致，
+                # 否则 DAYS_BEFORE>0 时解析器仍从 today 起算、会把昨天的日期判为过期
+                event_date = parse_direct_event_date(english_title, rss_event_start, STOCKTITAN_DAYS_AFTER + STOCKTITAN_DAYS_BEFORE)
                 if event_date is None and desc_text:
-                    event_date = parse_direct_event_date(desc_text, date.today(), STOCKTITAN_DAYS_AFTER)
+                    event_date = parse_direct_event_date(desc_text, rss_event_start, STOCKTITAN_DAYS_AFTER + STOCKTITAN_DAYS_BEFORE)
                 if event_date is None and body_text:
-                    event_date = parse_direct_event_date(body_text, date.today(), STOCKTITAN_DAYS_AFTER)
+                    event_date = parse_direct_event_date(body_text, rss_event_start, STOCKTITAN_DAYS_AFTER + STOCKTITAN_DAYS_BEFORE)
                 if event_date is not None:
                     event_time = event_date.isoformat()
                     print(f"[RSS] 标题/描述/正文直接解析到日期: {ticker} | {event_date}", flush=True)
