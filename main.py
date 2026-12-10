@@ -212,6 +212,9 @@ def get_article_body(url: str) -> Optional[str]:
             body = soup.find("div", class_="article-body") or soup.find("article")
             if body:
                 return body.get_text(separator=" ", strip=True)[:3000]
+            print(f"抓取正文无 article-body: {url}", flush=True)
+        else:
+            print(f"抓取正文 HTTP {response.status_code}: {url}", flush=True)
         return None
     except Exception as e:
         print(f"抓取正文失败: {e}", flush=True)
@@ -304,6 +307,91 @@ def parse_rss_event_date(event_time: str) -> Optional[date]:
         except ValueError:
             return None
     return None
+
+
+_MONTH_RE = (
+    r"January|February|March|April|May|June|July|August|September|October|November|December|"
+    r"Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
+)
+
+
+def _safe_date(y: int, mo: int, d: int) -> Optional[date]:
+    try:
+        return date(y, mo, d)
+    except ValueError:
+        return None
+
+
+def _resolve_year(y: Optional[int], mo: int, d: int, ref: date) -> Optional[date]:
+    """有年份直接用；无年份取 ref 年份，若该日期已过去则顺延到下一年。"""
+    if y is not None:
+        return _safe_date(y, mo, d)
+    d_this = _safe_date(ref.year, mo, d)
+    if d_this is None:
+        return None
+    if d_this < ref:
+        return _safe_date(ref.year + 1, mo, d)
+    return d_this
+
+
+def parse_direct_event_date(text: Optional[str], ref_date: Optional[date] = None,
+                            max_days_ahead: int = 3) -> Optional[date]:
+    """不依赖 AI，直接从标题或正文里用正则解析明确日期。
+
+    只认带具体日的明确日期：
+    - 英文：December 9 / Dec 9th / December 9, 2026 / 9 December 2026 / Wednesday, December 9
+    - 中文：2026年12月9日 / 12月9日
+    - ISO：2026-12-09
+    不带年份时以 ref_date 的年份为准（已过去则顺延下一年）。只返回落在
+    [ref_date, ref_date + max_days_ahead] 内的第一个候选，正文里的历史日期会被忽略。
+    季度、月份等模糊时间不认。
+    """
+    if not text:
+        return None
+    ref = ref_date or date.today()
+    end = ref + timedelta(days=max_days_ahead)
+    candidates = []
+
+    # ISO: 2026-12-09
+    for m in re.finditer(r"(20\d{2})-(\d{1,2})-(\d{1,2})", text):
+        y, mo, d = map(int, m.groups())
+        candidates.append((m.start(), _safe_date(y, mo, d)))
+
+    # 中文：2026年12月9日 / 12月9日
+    for m in re.finditer(r"(?:(20\d{2})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日", text):
+        y_s, mo, d = m.groups()
+        y = int(y_s) if y_s else None
+        candidates.append((m.start(), _resolve_year(y, int(mo), int(d), ref)))
+
+    # 英文 Month Day[, Year]：December 9 / Dec 9th, 2026 / Wednesday, December 9
+    for m in re.finditer(
+        rf"({_MONTH_RE})\.?\s+(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?,?\s*(20\d{{2}})?",
+        text, re.I,
+    ):
+        month_name, day_num, y_s = m.groups()
+        month = _month_to_num(month_name)
+        if not month:
+            continue
+        y = int(y_s) if y_s else None
+        candidates.append((m.start(), _resolve_year(y, month, int(day_num), ref)))
+
+    # 英文 Day Month[ Year]：9 December 2026 / 9th Dec
+    for m in re.finditer(
+        rf"(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?\s+({_MONTH_RE})\.?,?\s*(20\d{{2}})?",
+        text, re.I,
+    ):
+        day_num, month_name, y_s = m.groups()
+        month = _month_to_num(month_name)
+        if not month:
+            continue
+        y = int(y_s) if y_s else None
+        candidates.append((m.start(), _resolve_year(y, month, int(day_num), ref)))
+
+    for _, d in sorted(candidates, key=lambda c: c[0]):
+        if d is not None and ref <= d <= end:
+            return d
+    return None
+
 
 # ==================== BPIQ 清洗 / 翻译 ====================
 def clean_scraped_cell(text: str) -> str:
@@ -974,6 +1062,9 @@ def run_monitor():
                 continue
             title = entry.title
             title_lower = title.lower()
+            # RSS 描述（若有）：去 HTML 标签后备用，部分源的日期只写在描述里
+            desc_raw = getattr(entry, "description", "") or getattr(entry, "summary", "") or ""
+            desc_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", desc_raw)).strip()
             if not (re.search(PATTERN_ACTION, title_lower) and re.search(PATTERN_SUBJECT, title_lower) and not re.search(PATTERN_EXCLUDE, title_lower)):
                 continue
             ticker_match = re.search(r"\|\s*([A-Z]+)\s+Stock News", title)
@@ -986,6 +1077,16 @@ def run_monitor():
             body_text = get_article_body(entry.link)
             event_time = analyze_event_time(english_title, body_text) if body_text else None
             event_date = parse_rss_event_date(event_time) if event_time else None
+            if event_date is None:
+                # 兜底：不依赖 AI/正文，直接从标题、描述或正文解析明确日期（正则）
+                event_date = parse_direct_event_date(english_title, date.today(), STOCKTITAN_DAYS_AFTER)
+                if event_date is None and desc_text:
+                    event_date = parse_direct_event_date(desc_text, date.today(), STOCKTITAN_DAYS_AFTER)
+                if event_date is None and body_text:
+                    event_date = parse_direct_event_date(body_text, date.today(), STOCKTITAN_DAYS_AFTER)
+                if event_date is not None:
+                    event_time = event_date.isoformat()
+                    print(f"[RSS] 标题/描述/正文直接解析到日期: {ticker} | {event_date}", flush=True)
             if event_date is None:
                 print(f"[RSS] 跳过（无明确近日期）: {ticker} | {event_time}", flush=True)
                 continue
