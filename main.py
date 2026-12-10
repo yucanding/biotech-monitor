@@ -32,7 +32,7 @@ if not GEMINI_API_KEY:
 
 # ==================== 配置 ====================
 HOURS_WINDOW = 48 #48
-STOCKTITAN_DAYS_BEFORE = 1  # 测试用：临时放宽到昨天，以便抓到 12/09 的 MBX；测完改回 0
+STOCKTITAN_DAYS_BEFORE = 0
 STOCKTITAN_DAYS_AFTER = 3
 RSS_URLS = [
     "https://www.stocktitan.net/rss-clinical-trials",
