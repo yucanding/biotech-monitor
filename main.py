@@ -67,6 +67,12 @@ _ACTIVE_MODEL = None
 _SKIP_MODELS = set()
 
 # ==================== 通用工具 ====================
+ET = ZoneInfo("America/New_York")
+
+def today_et() -> date:
+    """美东今天的日期：所有事件窗口统一以此为准，不用机器本地日期。"""
+    return datetime.now(ET).date()
+
 def ensure_file(path: str):
     if not os.path.exists(path):
         open(path, "a", encoding="utf-8").close()
@@ -348,7 +354,7 @@ def parse_direct_event_date(text: Optional[str], ref_date: Optional[date] = None
     """
     if not text:
         return None
-    ref = ref_date or date.today()
+    ref = ref_date or today_et()
     end = ref + timedelta(days=max_days_ahead)
     candidates = []
 
@@ -574,7 +580,7 @@ async def scrape_bpiq_catalysts(exclude_tickers: set = None) -> List[Dict]:
         return []
 
     items = []
-    today = date.today()
+    today = today_et()
     start_date = today - timedelta(days=DAYS_BEFORE)
     end_date = today + timedelta(days=DAYS_AFTER)
     print(f"[BPIQ] 时间窗口：{start_date} ~ {end_date}", flush=True)
@@ -922,7 +928,7 @@ def parse_rttnews_page(html: str, page_url: str, window_start: date, window_end:
     return rows
 
 def scrape_rttnews_catalysts() -> List[Dict]:
-    today = date.today()
+    today = today_et()
     window_start = today - timedelta(days=RTTNEWS_DAYS_BEFORE)
     window_end = today + timedelta(days=RTTNEWS_DAYS_AFTER)
     print(f"[RTTNews] 时间窗口：{window_start} ~ {window_end}", flush=True)
@@ -1044,9 +1050,9 @@ def push_combined(items: List[Dict], bpiq_keys: List[str], rttnews_keys: Optiona
 def run_monitor():
     current_utc_ts = time.time()
     cutoff_ts = current_utc_ts - (HOURS_WINDOW * 3600)
-    rss_event_start = date.today() - timedelta(days=STOCKTITAN_DAYS_BEFORE)
-    rss_event_end = date.today() + timedelta(days=STOCKTITAN_DAYS_AFTER)
-    print(f"[RSS] 事件窗口: {rss_event_start} ~ {rss_event_end}（DAYS_BEFORE={STOCKTITAN_DAYS_BEFORE}，DAYS_AFTER={STOCKTITAN_DAYS_AFTER}，今天={date.today()}）", flush=True)
+    rss_event_start = today_et() - timedelta(days=STOCKTITAN_DAYS_BEFORE)
+    rss_event_end = today_et() + timedelta(days=STOCKTITAN_DAYS_AFTER)
+    print(f"[RSS] 事件窗口: {rss_event_start} ~ {rss_event_end}（DAYS_BEFORE={STOCKTITAN_DAYS_BEFORE}，DAYS_AFTER={STOCKTITAN_DAYS_AFTER}，今天={today_et()}）", flush=True)
     sent_urls = read_set(SENT_DB_FILE)
     collected_items = []
     new_urls = []
