@@ -191,3 +191,4 @@ GMAB|December 12, 2026
 MRNA|December 12, 2026
 VNDA|December 12, 2026
 AUTL|December 12, 2026
+IPSEY|December 12, 2026
