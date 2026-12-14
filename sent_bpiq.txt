@@ -200,3 +200,12 @@ IRON|December 14, 2026
 IMMP|December 14, 2026
 ARVN|December 14, 2026
 CRVS|December 14, 2026
+GMAB|December 12-15, 2026
+RLAY|December 14, 2026
+SLN|December 14, 2026
+GILD|December 14, 2026
+AAPG|December 14, 2026
+INCY|December 14, 2026
+BLSM|December 14, 2026
+REGN|December 14, 2026
+AZN|December 14, 2026
