@@ -5,6 +5,7 @@ import calendar
 import cloudscraper
 import random
 import os
+import html
 import requests
 import asyncio
 import subprocess
@@ -1023,8 +1024,8 @@ def push_combined(items: List[Dict], bpiq_keys: List[str], rttnews_keys: Optiona
             et = item["event_time"]
             if item.get("_source") == "StockTitan":
                 et = f"{et}（已确认）"
-            item_str += f"   ⏰公布时间: {et}\n"
-        item_str += f"   📰内容标题: {item['title']}\n   🔗<a href='{item['link']}'>点击查看公告</a>\n\n"
+            item_str += f"   ⏰公布时间: {html.escape(str(et))}\n"
+        item_str += f"   📰内容标题: {html.escape(str(item['title']))}\n   🔗<a href='{html.escape(str(item['link']), quote=True)}'>点击查看公告</a>\n\n"
         if len(current_msg) + len(item_str) + len(footer) > 3900:
             messages.append(current_msg + footer)
             current_msg = "接上条续：\n\n" + item_str
@@ -1202,14 +1203,17 @@ def kill_browser_processes():
 
 # ==================== 程序入口 ====================
 if __name__ == "__main__":
+    _exit_code = 0
     try:
         run_monitor()
     except Exception as e:
+        # 只打日志并让 workflow 变红，不向 Telegram 发报错
         print(f"主流程异常: {e}", flush=True)
+        _exit_code = 1
     finally:
         kill_browser_processes()
         import sys
         sys.stdout.flush()
         sys.stderr.flush()
         time.sleep(2)
-        os._exit(0)
+        os._exit(_exit_code)
