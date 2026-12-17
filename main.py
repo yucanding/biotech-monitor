@@ -1126,6 +1126,10 @@ def run_monitor():
             )
             cross_duplicates = 0
             for item in bpiq_items:
+                if "." in str(item.get("ticker", "")):
+                    print(f"[FILTER] 跳过非美股 ticker: {item['ticker']}", flush=True)
+                    bpiq_suppressed.append(item["dedup_key"])
+                    continue
                 if item.get("_suppressed"):
                     bpiq_suppressed.append(item["dedup_key"])
                     continue
@@ -1156,6 +1160,12 @@ def run_monitor():
             rttnews_items = scrape_rttnews_catalysts()
             cross_duplicates = 0
             for item in rttnews_items:
+                if "." in str(item.get("ticker", "")):
+                    print(f"[FILTER] 跳过非美股 ticker: {item['ticker']}", flush=True)
+                    rttnews_suppressed.append(item["dedup_key"])
+                    if item.get("link_key"):
+                        rttnews_link_keys.append(item["link_key"])
+                    continue
                 if is_cross_source_duplicate(item, collected_items):
                     cross_duplicates += 1
                     rttnews_suppressed.append(item["dedup_key"])
