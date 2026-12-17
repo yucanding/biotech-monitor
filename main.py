@@ -43,7 +43,7 @@ SENT_DB_FILE = "sent_urls.txt"
 BPIQ_SENT_DB_FILE = "sent_bpiq.txt"
 RTTNEWS_SENT_DB_FILE = "sent_rttnews.txt"
 RTTNEWS_LINKS_DB_FILE = "sent_rttnews_links.txt"   # 专门记录已处理的 RTTNews 链接
-ENABLE_BPIQ = True
+ENABLE_BPIQ = os.getenv("BPIQ_PUSH_ENABLED", "false").lower() in ("1", "true", "yes")  # BPIQ 源推送开关，默认关闭；设环境变量 BPIQ_PUSH_ENABLED=true 开启
 ENABLE_RTTNEWS = True
 RTTNEWS_DAYS_BEFORE = 0
 RTTNEWS_DAYS_AFTER = 1
