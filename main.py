@@ -210,22 +210,29 @@ def send_telegram(message: str) -> bool:
     return any_success
 
 # ==================== StockTitan ====================
+_BODY_UAS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+]
+
 def get_article_body(url: str) -> Optional[str]:
-    try:
-        time.sleep(random.uniform(2, 4))
-        response = scraper.get(url, timeout=15)
-        if response.status_code == 200:
-            soup = BeautifulSoup(response.text, "html.parser")
-            body = soup.find("div", class_="article-body") or soup.find("article")
-            if body:
-                return body.get_text(separator=" ", strip=True)[:3000]
-            print(f"抓取正文无 article-body: {url}", flush=True)
-        else:
-            print(f"抓取正文 HTTP {response.status_code}: {url}", flush=True)
-        return None
-    except Exception as e:
-        print(f"抓取正文失败: {e}", flush=True)
-        return None
+    # StockTitan 对 Actions 出口 IP 间歇 403，共 3 次尝试、间隔递增、每次换 UA
+    for attempt in range(3):
+        time.sleep(random.uniform(2, 4) if attempt == 0 else random.uniform(5, 8) * attempt)
+        try:
+            response = scraper.get(url, timeout=15, headers={"User-Agent": _BODY_UAS[attempt]})
+            if response.status_code == 200:
+                soup = BeautifulSoup(response.text, "html.parser")
+                body = soup.find("div", class_="article-body") or soup.find("article")
+                if body:
+                    return body.get_text(separator=" ", strip=True)[:3000]
+                print(f"抓取正文无 article-body（第{attempt + 1}次）: {url}", flush=True)
+            else:
+                print(f"抓取正文 HTTP {response.status_code}（第{attempt + 1}次）: {url}", flush=True)
+        except Exception as e:
+            print(f"抓取正文失败（第{attempt + 1}次）: {e}", flush=True)
+    return None
 
 def analyze_event_time(title: str, body: Optional[str]) -> Optional[str]:
     prompt = f"""你是医药新闻信息抽取器。
@@ -1083,7 +1090,13 @@ def run_monitor():
             english_title = clean_title(title)
             chinese_title = translate_title(english_title)
             body_text = get_article_body(entry.link)
-            event_time = analyze_event_time(english_title, body_text) if body_text else None
+            if body_text:
+                event_time = analyze_event_time(english_title, body_text)
+            else:
+                # 正文抓取最终失败（403 等）：用 RSS 标题+摘要兜底提取日期，不整条跳过；
+                # 标题/摘要确实无日期时 analyze 返回 None，下方正则兜底与跳过逻辑不变
+                print(f"[RSS] 正文抓取失败，用标题/摘要兜底提取日期: {ticker}", flush=True)
+                event_time = analyze_event_time(english_title, desc_text or english_title)
             event_date = parse_rss_event_date(event_time) if event_time else None
             if event_date is None:
                 # 兜底：不依赖 AI/正文，直接从标题、描述或正文解析明确日期（正则）
